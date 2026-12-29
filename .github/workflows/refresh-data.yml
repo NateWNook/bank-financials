@@ -1,0 +1,39 @@
+name: Refresh community bank data
+
+# Runs only when started by hand from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      report_date:
+        description: "Reporting date YYYYMMDD (leave blank for the latest)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: python -m unittest discover tests
+      - name: Build dataset from the FDIC BankFind API
+        env:
+          REPORT_DATE: ${{ inputs.report_date }}
+        run: |
+          if [ -n "$REPORT_DATE" ]; then
+            python pipeline/build_dataset.py --report-date "$REPORT_DATE"
+          else
+            python pipeline/build_dataset.py
+          fi
+      - name: Commit dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          git diff --cached --quiet || git commit -m "Refresh dataset"
+          git push
