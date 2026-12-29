@@ -20,6 +20,8 @@ Fields (FDIC reports dollar amounts in thousands; this script converts to USD)
                    income as a percentage of average total assets
   roe              ROE as published by the FDIC: annualised year-to-date net
                    income as a percentage of average equity
+  assets_history   ASSET for each quarter listed in history_periods (the eight
+                   quarters before the reporting date, then the reporting date)
 
 Only the Python standard library is used.
 """
@@ -73,6 +75,20 @@ def normalise_date(value) -> str:
     return text
 
 
+def previous_quarter_ends(report_date: str, count: int) -> list[str]:
+    """Return the `count` quarter-end dates (YYYYMMDD) before report_date, oldest first."""
+    year, month = int(report_date[:4]), int(report_date[4:6])
+    last_day = {3: 31, 6: 30, 9: 30, 12: 31}
+    dates = []
+    for _ in range(count):
+        month -= 3
+        if month <= 0:
+            month += 12
+            year -= 1
+        dates.append(f"{year}{month:02d}{last_day[month]}")
+    return dates[::-1]
+
+
 def _usd(thousands):
     return None if thousands is None else round(float(thousands) * 1000)
 
@@ -81,8 +97,12 @@ def _pct(value):
     return None if value is None else round(float(value), 2)
 
 
-def build(institutions: list[dict], financials: list[dict], report_date: str) -> dict:
+def build(institutions: list[dict], financials: list[dict], report_date: str, history=None) -> dict:
+    """history maps an earlier report date (YYYYMMDD) to a list of {CERT, ASSET} rows."""
     by_cert = {str(row["CERT"]): row for row in financials}
+    earlier = sorted((date, {str(r["CERT"]): r.get("ASSET") for r in rows})
+                     for date, rows in (history or {}).items() if date < report_date)
+    history_periods = [f"{d[:4]}-{d[4:6]}" for d, _ in earlier] + [f"{report_date[:4]}-{report_date[4:6]}"]
     records = []
     for bank in institutions:
         cert = str(bank["CERT"])
@@ -104,6 +124,7 @@ def build(institutions: list[dict], financials: list[dict], report_date: str) ->
             "equity": _usd(fin.get("EQ")),
             "roaa": _pct(fin.get("ROA")),
             "roe": _pct(fin.get("ROE")),
+            "assets_history": [_usd(assets.get(cert)) for _, assets in earlier] + [_usd(fin["ASSET"])],
         })
     records.sort(key=lambda r: r["total_assets"], reverse=True)
     return {
@@ -111,6 +132,7 @@ def build(institutions: list[dict], financials: list[dict], report_date: str) ->
         "source_url": "https://banks.data.fdic.gov/",
         "definition": "Active FDIC-insured institutions with the FDIC community bank designation",
         "as_of": f"{report_date[:4]}-{report_date[4:6]}",
+        "history_periods": history_periods,
         "count": len(records),
         "banks": records,
     }
@@ -122,7 +144,8 @@ def write_outputs(dataset: dict, out_dir: Path) -> None:
         json.dump(dataset, fh, separators=(",", ":"))
     fields = list(dataset["banks"][0].keys()) if dataset["banks"] else []
     with open(out_dir / "community_banks.csv", "w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fields)
+        fields = [f for f in fields if f != "assets_history"]
+        writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(dataset["banks"])
 
@@ -130,6 +153,8 @@ def write_outputs(dataset: dict, out_dir: Path) -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report-date", help="YYYYMMDD; defaults to the latest date the FDIC lists")
+    parser.add_argument("--history-quarters", type=int, default=8,
+                        help="earlier quarters to fetch for the asset history chart (default 8)")
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "docs" / "data"))
     args = parser.parse_args(argv)
 
@@ -141,7 +166,10 @@ def main(argv=None) -> int:
     if not financials:
         raise SystemExit(f"The FDIC returned no financials for {report_date}.")
 
-    dataset = build(institutions, financials, report_date)
+    history = {date: fetch_all("financials", f"REPDTE:{date}", "CERT,REPDTE,ASSET")
+               for date in previous_quarter_ends(report_date, args.history_quarters)}
+
+    dataset = build(institutions, financials, report_date, history)
     if dataset["count"] < len(institutions) * 0.9:
         raise SystemExit(f"Only {dataset['count']} of {len(institutions)} banks matched financials; not writing output.")
     write_outputs(dataset, Path(args.out))

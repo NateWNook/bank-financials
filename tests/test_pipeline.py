@@ -50,6 +50,24 @@ class PipelineTest(unittest.TestCase):
         assets = [b["total_assets"] for b in self.dataset["banks"]]
         self.assertEqual(assets, sorted(assets, reverse=True))
 
+    def test_previous_quarter_ends(self):
+        self.assertEqual(build_dataset.previous_quarter_ends("20260930", 3), ["20251231", "20260331", "20260630"])
+        self.assertEqual(build_dataset.previous_quarter_ends("20260930", 8)[0], "20240930")
+
+    def test_asset_history(self):
+        history = {
+            "20260630": [{"CERT": 1, "ASSET": 480000}, {"CERT": 2, "ASSET": 910000}],
+            "20251231": [{"CERT": 1, "ASSET": 450000}],
+        }
+        dataset = build_dataset.build(INSTITUTIONS, FINANCIALS, "20260930", history)
+        self.assertEqual(dataset["history_periods"], ["2025-12", "2026-06", "2026-09"])
+        by_name = {b["name"]: b for b in dataset["banks"]}
+        self.assertEqual(by_name["Example Community Bank"]["assets_history"], [450_000_000, 480_000_000, 500_000_000])
+        self.assertEqual(by_name["Sample State Bank"]["assets_history"], [None, 910_000_000, 900_000_000])
+
+    def test_history_defaults_to_reporting_date_only(self):
+        self.assertEqual(self.dataset["history_periods"], ["2026-09"])
+
     def test_helpers(self):
         self.assertEqual(build_dataset.normalise_date("09/30/2026"), "20260930")
         self.assertEqual(build_dataset.normalise_date(20260930), "20260930")

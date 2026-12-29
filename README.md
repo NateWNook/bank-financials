@@ -2,7 +2,8 @@
 
 A small data pipeline and lookup app for U.S. community banks. Search any bank
 by name and see its total assets, income, return on average assets (ROAA) and
-return on equity.
+return on equity. Selecting a bank also shows a line chart of its total assets
+by quarter over the last two years.
 
 **Live app: <https://natewnook.github.io/bank-financials/>**
 
@@ -35,6 +36,7 @@ activities, funding and geographic footprint, not from an asset cut-off alone.
 | Equity capital | Total equity capital | `EQ` |
 | ROAA | Annualised net income as a percentage of average assets, as published | `ROA` |
 | Return on equity | Annualised net income as a percentage of average equity, as published | `ROE` |
+| Asset history | Total assets for the reporting date and the eight quarters before it | `ASSET` |
 
 The FDIC reports dollar amounts in thousands; the pipeline converts them to
 dollars. The two ratios are taken as the FDIC publishes them and are not
